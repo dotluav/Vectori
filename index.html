@@ -144,7 +144,7 @@ h2{font-size:13px;font-weight:600;color:var(--f3);margin:0;padding:24px var(--pa
 .upr{display:flex;gap:6px;margin-top:6px}
 .upr input{flex:1;min-width:0;height:32px;border-radius:8px;border:1px solid var(--f2);background:var(--f1);color:var(--fg);font:500 14px ui-monospace,SFMono-Regular,Menlo,monospace;padding:0 8px;outline:0}
 .upr input:focus{border-color:var(--acc)}
-.upr .chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.upr .chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg)}
 .upe{margin-top:4px;font-size:12px}
 .rl{width:14px;align-self:center;font:italic 600 15px Georgia,serif;color:var(--f3)}
 #stage{position:relative;flex:1;min-width:0;min-height:0}
@@ -205,6 +205,7 @@ canvas:active{cursor:grabbing}
       <div class="tr1"><span class="mname" id="trName"></span><button class="btn sm" id="play">Animează</button><input type="range" id="tr" min="0" max="1" step="0.001" value="0" aria-label="Progresul transformării"><output id="tOut" for="tr">t = 0.00</output><button class="ib" id="tclose" aria-label="Închide transformarea"></button></div>
       <div class="tr2"><span>det <b id="iDet"></b></span><span id="oEv">λ <b id="iEv"></b></span><span class="eigsw" id="oEig"><span>Vectori proprii</span><button class="sw" role="switch" aria-checked="false" id="cEig" aria-label="Vectori proprii"></button></span><button class="btn sm ghost" id="treset">Resetează</button></div>
       <div class="tr3" id="tSing" hidden></div>
+      <div class="tr3" id="tEigN" hidden></div>
       <div class="tr2" id="diagRow" hidden></div>
       <div class="tr2" id="svdRow" hidden></div>
     </div>
@@ -253,7 +254,7 @@ var W=800,H=600,dpr=1,dirty=true;
 function calc(src){
   var t=src.replace(/\s+/g,"").toLowerCase(),i=0;
   function fail(){throw 0}
-  function num(){var m=/^(\d+\.?\d*|\.\d+)/.exec(t.slice(i));if(!m)fail();i+=m[0].length;return parseFloat(m[0])}
+  function num(){var m=/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(t.slice(i));if(!m)fail();i+=m[0].length;return parseFloat(m[0])}
   function atom(){
     if(t[i]==="("){i++;var v=expr();if(t[i]!==")")fail();i++;return v}
     var w=/^[a-z]+/.exec(t.slice(i));
@@ -388,25 +389,68 @@ function eig2(A){
     var v=Math.abs(b)>e?[b,l-a]:Math.abs(c)>e?[l-d,c]:(Math.abs(l-a)<e?[1,0]:[0,1]);
     return{l:l,v:v}})};
 }
+function unit3(v){var n=Math.hypot(v[0],v[1],v[2]);return n>0?v.map(function(x){return x/n}):v}
+function nullBasis3(M,tol){
+  /* baza nucleului lui M (3x3) prin eliminare Gauss-Jordan cu pivotare; tol decide ce pivoți contează */
+  var R=M.map(function(r){return r.slice()}),piv=[],row=0,c,i;
+  for(c=0;c<3&&row<3;c++){
+    var p=row;for(i=row+1;i<3;i++)if(Math.abs(R[i][c])>Math.abs(R[p][c]))p=i;
+    if(Math.abs(R[p][c])<=tol)continue;
+    var t=R[p];R[p]=R[row];R[row]=t;
+    var d=R[row][c];R[row]=R[row].map(function(x){return x/d});
+    for(i=0;i<3;i++)if(i!==row){var f=R[i][c];if(f)R[i]=R[i].map(function(x,k){return x-f*R[row][k]})}
+    piv.push(c);row++;
+  }
+  var out=[];
+  [0,1,2].forEach(function(fc){
+    if(piv.indexOf(fc)>=0)return;
+    var v=[0,0,0];v[fc]=1;piv.forEach(function(pc,r){v[pc]=-R[r][fc]});out.push(v);
+  });
+  return out;
+}
 function eig3(A){
   var tr=A[0][0]+A[1][1]+A[2][2];
   var c2=(A[0][0]*A[1][1]-A[0][1]*A[1][0])+(A[0][0]*A[2][2]-A[0][2]*A[2][0])+(A[1][1]*A[2][2]-A[1][2]*A[2][1]);
   var det=A[0][0]*(A[1][1]*A[2][2]-A[1][2]*A[2][1])-A[0][1]*(A[1][0]*A[2][2]-A[1][2]*A[2][0])+A[0][2]*(A[1][0]*A[2][1]-A[1][1]*A[2][0]);
   var a=-tr,b=c2,c=-det,p=b-a*a/3,q=2*a*a*a/27-a*b/3+c,D=-(4*p*p*p+27*q*q),xs,cb=Math.cbrt,e=1e-9*(1+Math.abs(p)*Math.abs(p)*Math.abs(p)+q*q);
-  if(Math.abs(p)<1e-12&&Math.abs(q)<1e-12)xs=[0];
+  var triple=Math.abs(p)<1e-12&&Math.abs(q)<1e-12;
+  if(triple)xs=[0];
   else if(D>e){var m=2*Math.sqrt(-p/3),ph=Math.acos(Math.max(-1,Math.min(1,3*q/(2*p)*Math.sqrt(-3/p))))/3;xs=[0,1,2].map(function(k){return m*Math.cos(ph-2*Math.PI*k/3)})}
   else if(Math.abs(D)<=e)xs=[3*q/p,-3*q/(2*p)];
   else{var sq=Math.sqrt(q*q/4+p*p*p/27);xs=[cb(-q/2+sq)+cb(-q/2-sq)]}
-  var ls=xs.map(function(x){return x-a/3}),vals=[];
-  ls.forEach(function(l){
-    var R=[0,1,2].map(function(i){return[A[i][0]-(i===0?l:0),A[i][1]-(i===1?l:0),A[i][2]-(i===2?l:0)]});
-    var cs=[cross3(R[0],R[1]),cross3(R[1],R[2]),cross3(R[2],R[0])],bi=0,bn=0;
-    cs.forEach(function(w,i){var n=Math.hypot(w[0],w[1],w[2]);if(n>bn){bn=n;bi=i}});
-    var s=Math.max(1,Math.abs(l));
-    vals.push({l:l,v:bn>1e-7*s*s?cs[bi].map(function(x){return x/bn}):null});
+  var ls=xs.map(function(x){return x-a/3}),roots,out={},i,j,sc=1;
+  /* roots = valorile proprii reale, cu multiplicitate algebrică */
+  if(triple)roots=[ls[0],ls[0],ls[0]];
+  else if(D>e)roots=ls.slice();
+  else if(Math.abs(D)<=e)roots=[ls[0],ls[1],ls[1]];
+  else{
+    roots=[ls[0]];
+    var r=ls[0],sm=tr-r,pr=c2-r*sm,ds=sm*sm-4*pr;
+    if(ds<-1e-9){out.re=sm/2;out.im=Math.sqrt(-ds)/2}
+    else{var sd=Math.sqrt(Math.max(0,ds));roots.push((sm+sd)/2,(sm-sd)/2)}
+  }
+  for(i=0;i<3;i++)for(j=0;j<3;j++)sc=Math.max(sc,Math.abs(A[i][j]));
+  /* spațiile proprii (multiplicitate geometrică): dreaptă, plan sau tot spațiul */
+  var spaces=[];
+  roots.forEach(function(l){
+    for(var u=0;u<spaces.length;u++)if(Math.abs(spaces[u].l-l)<=1e-6*(1+Math.abs(l)))return;
+    var Mx=[0,1,2].map(function(i){return[0,1,2].map(function(j){return A[i][j]-(i===j?l:0)})});
+    var nb=nullBasis3(Mx,1e-7*Math.max(sc,Math.abs(l))),sp={l:l,dim:nb.length,basis:null};
+    if(nb.length===1)sp.basis=[unit3(nb[0])];
+    else if(nb.length===2){var u1=unit3(nb[0]),u2=unit3(add(nb[1],u1,-dotp(nb[1],u1)));sp.basis=[u1,u2]}
+    else if(nb.length===0){
+      /* rotunjirea a ascuns rangul deficitar: cea mai bună direcție din produse vectoriale de linii */
+      var cs=[cross3(Mx[0],Mx[1]),cross3(Mx[1],Mx[2]),cross3(Mx[2],Mx[0])],bi=0,bn=0;
+      cs.forEach(function(w,k){var n=Math.hypot(w[0],w[1],w[2]);if(n>bn){bn=n;bi=k}});
+      if(bn>1e-12){sp.dim=1;sp.basis=[cs[bi].map(function(x){return x/bn})]}
+    }
+    spaces.push(sp);
   });
-  var out={vals:vals};
-  if(ls.length===1){var r=ls[0],sm=tr-r,pr=c2-r*sm,ds=sm*sm-4*pr;if(ds<-1e-9){out.re=sm/2;out.im=Math.sqrt(-ds)/2}else{var sd=Math.sqrt(Math.max(0,ds));vals.push({l:(sm+sd)/2,v:null},{l:(sm-sd)/2,v:null})}}
+  out.spaces=spaces;
+  out.vals=roots.map(function(l){
+    var sp=spaces.filter(function(s){return Math.abs(s.l-l)<=1e-6*(1+Math.abs(l))})[0];
+    return{l:l,v:(sp&&sp.dim===1)?sp.basis[0]:null};
+  });
   return out;
 }
 function drawEigen(ox,oy,sx,sy){
@@ -509,15 +553,21 @@ function updateTInfo(){
   var n=S.mode,A=S["A"+n];
   $("oEig").hidden=$("oEv").hidden=false;
   if(!S.inDiag){setDiag(A);setSvd(A)}
-  if(!A){$("iDet").textContent="—";$("iEv").textContent="—";$("tSing").hidden=true;return}
+  if(!A){$("iDet").textContent="—";$("iEv").textContent="—";$("tSing").hidden=true;$("tEigN").hidden=true;return}
   var det=n===2?A[0][0]*A[1][1]-A[0][1]*A[1][0]
     :A[0][0]*(A[1][1]*A[2][2]-A[1][2]*A[2][1])-A[0][1]*(A[1][0]*A[2][2]-A[1][2]*A[2][0])+A[0][2]*(A[1][0]*A[2][1]-A[1][1]*A[2][0]);
   $("iDet").textContent=fmt(det);
   var rk=rankOf(A);
   $("tSing").hidden=rk>=n;
   if(rk<n)$("tSing").textContent="det = 0 · Rang = "+rk+" · Spațiu colapsat";
-  if(n===2){var E=eig2(A);$("iEv").textContent=E.im!==undefined?fmt(E.re)+" ± "+fmt(E.im)+"i":E.vals.map(function(o){return fmt(o.l)}).join(", ")}
-  else{var E3=eig3(A),parts=E3.vals.map(function(o){return fmt(o.l)});if(E3.im!==undefined)parts.push(fmt(E3.re)+" ± "+fmt(E3.im)+"i");$("iEv").textContent=parts.join(", ")}
+  if(n===2){$("tEigN").hidden=true;var E=eig2(A);$("iEv").textContent=E.im!==undefined?fmt(E.re)+" ± "+fmt(E.im)+"i":E.vals.map(function(o){return fmt(o.l)}).join(", ")}
+  else{
+    var E3=eig3(A),parts=E3.vals.map(function(o){return fmt(o.l)});
+    if(E3.im!==undefined)parts.push(fmt(E3.re)+" ± "+fmt(E3.im)+"i");
+    $("iEv").textContent=parts.join(", ");
+    var ex=E3.spaces.filter(function(sp){return sp.dim>=2}).map(function(sp){return sp.dim===3?"A = "+fmt(sp.l)+"·I: orice direcție e proprie":"λ = "+fmt(sp.l)+": plan propriu"});
+    $("tEigN").hidden=!ex.length;if(ex.length)$("tEigN").textContent=ex.join(" · ");
+  }
 }
 function runTransform(A,name){
   S["A"+S.mode]=A;S.tbar=true;$("tbar").hidden=false;$("trName").textContent=name;$("trName").title=name;
@@ -725,7 +775,7 @@ function evalX(src,env){
   while(i<src.length){
     var ch=src[i];
     if(/\s/.test(ch)){i++;continue}
-    m=/^(\d+\.?\d*|\.\d+)/.exec(src.slice(i));if(m){tk.push({n:parseFloat(m[1])});i+=m[1].length;continue}
+    m=/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(src.slice(i));if(m){tk.push({n:parseFloat(m[0])});i+=m[0].length;continue}
     m=/^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(i));if(m){tk.push({id:m[0]});i+=m[0].length;continue}
     if("+-*/^(),".indexOf(ch)>=0){tk.push({op:ch});i++;continue}
     bad("caracter necunoscut „"+ch+"”");
@@ -1240,7 +1290,7 @@ function compileSide(src){
   function atom(){
     var m,c=t[i];
     if(c==="("){i++;var f=expr();if(t[i]!==")")fail("lipsește )");i++;return f}
-    m=/^(\d+\.?\d*|\.\d+)/.exec(t.slice(i));
+    m=/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(t.slice(i));
     if(m){i+=m[0].length;var v=parseFloat(m[0]);return function(){return v}}
     m=/^[a-z]+/.exec(t.slice(i));
     if(m){
@@ -1470,8 +1520,10 @@ function setUp(vec,text){
   $("upErr").hidden=true;syncUpUI();dirty=true;
 }
 function renumberExprs(k){
+  function fix(t){return t.replace(/\bv(\d+)\b/g,function(_,d){var j=parseInt(d,10);return j===k?"v?":"v"+(j>k?j-1:j)})}
   [2,3].forEach(function(m){S.ex[m].forEach(function(r){
-    r.s=r.s.replace(/\bv(\d+)\b/g,function(_,d){var j=parseInt(d,10);return j===k?"v?":"v"+(j>k?j-1:j)});
+    r.s=fix(r.s);
+    if(typeof r.base==="string")r.base=fix(r.base);
   })});
   renderCalc();
 }
@@ -1657,12 +1709,14 @@ function draw3(){
     }
   });
   if(S.eig&&CUR.A){
-    var E3=eig3(CUR.A),LR=R*1.5;
-    E3.vals.forEach(function(o){
-      if(!o.v)return;
-      var w=add(scl(e1,dotp(o.v,[1,0,0])),add(scl(e2,dotp(o.v,[0,1,0])),scl(uz,dotp(o.v,[0,0,1]))));
-      var wv=o.v,pa=P(scl(wv,-LR)),pb=P(scl(wv,LR));
-      line(pa,pb,FG,2,0.85,[8,6]);
+    var E3=eig3(CUR.A),LR=R*1.5,SQ=Math.max(1.5,150/S.c3.s);
+    E3.spaces.forEach(function(sp){
+      if(!sp.basis)return;
+      if(sp.dim===1){var wv=sp.basis[0];line(P(scl(wv,-LR)),P(scl(wv,LR)),FG,2,0.85,[8,6])}
+      else if(sp.dim===2){
+        var q1=sp.basis[0],q2=sp.basis[1],Cn=function(x,y){return P(add(scl(q1,x*SQ),scl(q2,y*SQ)))};
+        poly([Cn(1,1),Cn(-1,1),Cn(-1,-1),Cn(1,-1)],FG);
+      }
     });
   }
   if(CUR.act){
@@ -1792,19 +1846,27 @@ $("zsum").onclick=function(){$("cSum").click();$("zsum").style.opacity=S.sum?"1"
 $("zpng").innerHTML=ic('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>');
 (function(){
   var b=$("zpng");
-  window.claude&&claude.use&&claude.use("downloads").then(function(d){
-    if(!d)return;b.hidden=false;
-    b.onclick=function(){
-      var src=$("cv"),c=document.createElement("canvas");c.width=src.width;c.height=src.height;
-      var x=c.getContext("2d"),bg=getComputedStyle($("stage")).backgroundColor;
-      x.fillStyle=(!bg||bg==="rgba(0, 0, 0, 0)")?(S.theme==="dark"?"#000":"#fff"):bg;x.fillRect(0,0,c.width,c.height);x.drawImage(src,0,0);
-      c.toBlob(function(bl){
-        if(!bl){toast("Nu am putut crea imaginea");return}
+  function snap(cb){
+    var src=$("cv"),c=document.createElement("canvas");c.width=src.width;c.height=src.height;
+    var x=c.getContext("2d"),bg=getComputedStyle($("stage")).backgroundColor;
+    x.fillStyle=(!bg||bg==="rgba(0, 0, 0, 0)")?(S.theme==="dark"?"#000":"#fff"):bg;x.fillRect(0,0,c.width,c.height);x.drawImage(src,0,0);
+    c.toBlob(function(bl){if(!bl){toast("Nu am putut crea imaginea");return}cb(bl)},"image/png");
+  }
+  function viaLink(bl){
+    var u=URL.createObjectURL(bl),a=document.createElement("a");
+    a.href=u;a.download="vectori.png";a.style.display="none";document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(u)},4000);toast("Imagine salvată");
+  }
+  function setup(save){b.hidden=false;b.onclick=function(){snap(save)}}
+  if(window.claude&&claude.use){
+    claude.use("downloads").then(function(d){
+      if(!d)return;
+      setup(function(bl){
         bl.arrayBuffer().then(function(ab){return d.save({filename:"vectori.png",data:new Uint8Array(ab)})})
           .then(function(){toast("Imagine salvată")},function(e){if(!e||e.code!=="declined")toast("Salvarea nu a reușit")});
-      },"image/png");
-    };
-  },function(){});
+      });
+    },function(){});
+  }else setup(viaLink);
 })();
 (function(){
   var box=$("calcList"),row=el("div","chips"),last=null;
